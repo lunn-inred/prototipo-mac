@@ -262,6 +262,43 @@ class SyncPostgresTests(unittest.TestCase):
             sync.synchronize()
         self.assertFalse(service.pending_recovery())
 
+    def test_basal_migration_contract_matches_legacy_index_adapter(self):
+        connection = service._connection()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute('DROP TABLE IF EXISTS public.termografia_basal')
+                old = sync_data.capture(cursor)
+                migration = Path(__file__).resolve().parents[1] / 'migrations/20261118_thermography_baseline.sql'
+                cursor.execute(migration.read_text(encoding='utf-8'))
+                local = sync_data.capture(cursor)
+                base, remote = sync_data.compatible_baseline_schema(old, local, old)
+                merged = sync_data.merge_database(base, local, remote)
+                self.assertEqual(merged['schema'], local['schema'])
+                self.assertEqual(merged['tables'], local['tables'])
+        finally:
+            connection.rollback()
+            connection.close()
+
+    def test_basal_upgrade_publishes_new_index_and_preserves_preference(self):
+        athlete = self.athlete()
+        sync.synchronize()
+        old_head = sync._identity(sync._head(self.drive))
+        migration = Path(__file__).resolve().parents[1] / 'migrations/20261118_thermography_baseline.sql'
+        try:
+            self.execute(migration.read_text(encoding='utf-8'))
+            analysis_id = str(uuid4())
+            self.execute('INSERT INTO public.termografia_basal(id_atleta,analysis_id) VALUES(%s,%s)',
+                         (athlete, analysis_id))
+            sync.synchronize()
+            new_head = sync._head(self.drive)
+            self.assertNotEqual(sync._identity(new_head), old_head)
+            self.assertEqual(new_head['properties']['parent'], old_head)
+            self.assertEqual(self.execute('SELECT analysis_id::text FROM public.termografia_basal'), [(analysis_id,)])
+            sync.synchronize()
+            self.assertEqual(self.execute('SELECT analysis_id::text FROM public.termografia_basal'), [(analysis_id,)])
+        finally:
+            self.execute('DROP TABLE IF EXISTS public.termografia_basal')
+
     def test_remote_target_is_blocked_before_drive_access(self):
         with patch.dict(os.environ, MAC_DB_TARGET='supabase'), patch.object(sync, 'Drive') as drive:
             with self.assertRaisesRegex(ValueError, 'exclusivamente'):

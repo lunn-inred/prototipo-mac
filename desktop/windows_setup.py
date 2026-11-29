@@ -110,9 +110,10 @@ def install(install_dir, user):
         state = dict(format=1,id=str(uuid4()),service=win.SERVICE,postgres_major=17,
                      port=choose_port(),install_dir=str(install_dir),status='initializing')
     group = win.authorized_group(user)
-    user_sid = win32security.ConvertSidToStringSid(win32security.LookupAccountName(None,user)[0])
+    user_sid = win32security.ConvertSidToStringSid(win.resolve_user_sid(user))
+    setup_sid = win.current_sid()
     common.mkdir(parents=True,exist_ok=True)
-    win.protect(common,readers=(group,user_sid,'S-1-5-19'))
+    win.protect(common,readers=(group,user_sid,setup_sid,'S-1-5-19'))
     for name in ('thermography','backups'):
         path = common / name; path.mkdir(exist_ok=True)
         win.protect(path,writers=(group,user_sid))
@@ -129,7 +130,7 @@ def install(install_dir, user):
     if not existing:
         write_json(state_path,state)
     binary = install_dir / 'runtime/pgsql/bin'
-    win.protect(binary.parent,readers=(group,user_sid,'S-1-5-19'))
+    win.protect(binary.parent,readers=(group,user_sid,setup_sid,'S-1-5-19'))
     version = win.run_tool([binary / 'pg_ctl.exe','--version']).decode('utf-8',errors='replace')
     if 'PostgreSQL) 17.' not in version:
         raise RuntimeError('O pacote deve conter PostgreSQL 17 x64.')

@@ -41,6 +41,18 @@ validação para piloto, não uma certificação completa de produção.
 
 ## Para o cliente
 
+O cadastro no grupo `MACPerformanceUsers` usa o SID retornado pela validação
+da conta Windows. Nomes sem domínio são qualificados com o nome do computador;
+somente identidades do tipo usuário são aceitas. Isso evita confundir uma conta
+com o domínio local quando usuário e computador têm o mesmo nome (erro 1387).
+O NetAPI recebe o SID validado, sem resolver novamente o nome.
+As ACLs usam a mesma resolução qualificada da conta, incluindo acesso de leitura
+para a conta que executa o Setup. Isso permite que o token restrito do `initdb`
+leia os binários mesmo quando a conta do Setup é diferente do usuário autorizado.
+Essa correção exige novo Setup;
+ainda requer homologação nativa. Contas inválidas e erros de permissão continuam
+bloqueando o provisionamento.
+
 Entregue somente `MAC-Setup-<versão>-x64.exe` (e instruções de autorização Google,
 se a sincronização fizer parte da entrega). Não entregar código, `.env` do
 desenvolvedor, senhas Supabase, dumps pessoais, tokens ou ambientes virtuais.

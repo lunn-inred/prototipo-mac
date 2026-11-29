@@ -109,7 +109,8 @@ class DesktopLauncherTests(unittest.TestCase):
         try:
             with patch.object(sys, "frozen", True, create=True), patch.object(
                 desktop, "configure_runtime", return_value=desktop.resource_root() / "frontend/streamlit/app.py"
-            ), patch.dict(os.environ, {}, clear=False):
+            ), patch.dict(os.environ, {'MAC_DESKTOP_MANAGED': '0'}, clear=False), \
+                 patch('desktop.windows_os.instance_lock', return_value=Mock()):
                 desktop.main()
                 self.assertEqual(
                     os.environ["MAC_API_BASE_URL"], "http://127.0.0.1:9123"

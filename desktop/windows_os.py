@@ -19,18 +19,34 @@ def known_directory(common):
     return Path(shell.SHGetFolderPath(0, kind, None, 0)) / 'MAC Performance'
 
 
+def resolve_user_sid(user):
+    import win32api
+    import win32security
+    # Lookup primeiro: nunca criar grupo ou permissões para um usuário inválido.
+    user = user.strip()
+    if not user:
+        raise RuntimeError('Informe a conta Windows que utilizará o aplicativo.')
+    if '\\' not in user and '@' not in user:
+        user = f'{win32api.GetComputerName()}\\{user}'
+    user_sid, _, account_type = win32security.LookupAccountName(None, user)
+    if account_type != win32security.SidTypeUser:
+        raise RuntimeError('A conta autorizada deve ser um usuário Windows, no formato COMPUTADOR\\usuário.')
+    return user_sid
+
+
 def authorized_group(user):
     import win32net
     import win32security
-    # Lookup primeiro: nunca criar grupo ou permissões para um usuário inválido.
-    win32security.LookupAccountName(None, user)
+    user_sid = resolve_user_sid(user)
     try:
         win32net.NetLocalGroupAdd(None, 1, {'name': GROUP, 'comment': 'Usuários autorizados do MAC Performance'})
     except Exception as error:
         if getattr(error, 'winerror', None) not in (1379, 2223):
             raise
     try:
-        win32net.NetLocalGroupAddMembers(None, GROUP, 3, [{'domainandname': user}])
+        # Reutiliza a identidade validada; resolver novamente o nome pelo
+        # NetAPI pode falhar (1387), inclusive para contas reconhecidas pelo LSA.
+        win32net.NetLocalGroupAddMembers(None, GROUP, 0, [{'sid': user_sid}])
     except Exception as error:
         if getattr(error, 'winerror', None) != 1378:
             raise

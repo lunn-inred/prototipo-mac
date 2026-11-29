@@ -71,12 +71,29 @@ def capture(cursor):
                 sequence_values=sequences)
 
 
+def schema_difference(snapshot, reference):
+    """Resume contratos divergentes sem expor SQL nem registros privados."""
+    incoming, local = snapshot.get('schema', {}), reference['schema']
+    labels = dict(tables='tabelas/colunas', views='views', constraints='restrições',
+                  indexes='índices', functions='funções', triggers='triggers',
+                  foreign_keys='chaves estrangeiras', sequences='sequências', owners='vínculos de sequências')
+    differences = [label for key, label in labels.items() if incoming.get(key) != local.get(key)]
+    if set(incoming) != set(local):
+        differences.append('campos do contrato de estrutura')
+    if snapshot.get('keys') != reference['keys']:
+        differences.append('chaves primárias')
+    if not differences:
+        differences.append('identificação da versão da estrutura')
+    return ', '.join(differences)
+
+
 def validate(snapshot, reference):
     if (snapshot.get('schema') != reference['schema'] or snapshot.get('keys') != reference['keys']
             or snapshot.get('schema_version') != reference['schema_version']):
         raise ValueError('Estrutura incompatível entre instalações (tabelas, views ou demais contratos). '
                          'Atualize o aplicativo e aplique as migrações locais antes de sincronizar. '
-                         'SQL recebido do Drive nunca é executado.')
+                         'SQL recebido do Drive nunca é executado. '
+                         f'Contratos divergentes: {schema_difference(snapshot, reference)}.')
     if set(snapshot.get('tables', {})) != set(reference['tables']):
         raise ValueError('Índice de tabelas da sincronização inválido.')
     for table, rows in snapshot['tables'].items():
@@ -85,6 +102,51 @@ def validate(snapshot, reference):
             if (set(row) != names or any(v is not None and not isinstance(v, str) for v in row.values())
                     or identity != canonical([row[k] for k in reference['keys'][table]])):
                 raise ValueError('Registro inválido no índice de sincronização.')
+
+
+def compatible_baseline_schema(base, local, remote):
+    """Adapta índices anteriores à migration basal, sem DDL ou perda da base comum."""
+    from copy import deepcopy
+    table = 'termografia_basal'
+    schema = local['schema']
+    expected_columns = [dict(name=name, type=kind, required=True, identity='', generated='', default=default)
+        for name, kind, default in [('id_atleta', 'integer', None), ('analysis_id', 'uuid', None),
+                                   ('updated_at', 'timestamp with time zone', 'CURRENT_TIMESTAMP')]]
+    if schema.get('tables', {}).get(table) != expected_columns:
+        return base, remote
+    constraints = [row for row in schema['constraints'] if row[0] == table]
+    indexes = [row for row in schema['indexes'] if row[0] == table]
+    foreign_keys = [row for row in schema['foreign_keys'] if row['child'] == table]
+    if (constraints != [[table, table + '_id_atleta_fkey', 'FOREIGN KEY (id_atleta) REFERENCES atleta(id_atleta)'],
+                        [table, table + '_pkey', 'PRIMARY KEY (id_atleta)']]
+            or indexes != [[table, table + '_pkey',
+                'CREATE UNIQUE INDEX termografia_basal_pkey ON public.termografia_basal USING btree (id_atleta)']]
+            or foreign_keys != [dict(child=table, parent='atleta', columns=['id_atleta'], references=['id_atleta'])]
+            or local['keys'].get(table) != ['id_atleta']
+            or any(row[0] == table for row in schema['triggers'] + schema['owners'])
+            or any(row['parent'] == table for row in schema['foreign_keys'])):
+        return base, remote
+    old = {**local, 'schema': deepcopy(schema), 'tables': dict(local['tables']), 'keys': dict(local['keys'])}
+    old['schema']['tables'].pop(table)
+    old['tables'].pop(table)
+    old['keys'].pop(table)
+    for key in ('constraints', 'indexes'):
+        old['schema'][key] = [row for row in old['schema'][key] if row[0] != table]
+    old['schema']['foreign_keys'] = [row for row in old['schema']['foreign_keys'] if row['child'] != table]
+    old['schema_version'] = fingerprint(old['schema'])
+
+    def upgrade(snapshot):
+        if snapshot is None or table in snapshot['schema']['tables']:
+            return snapshot
+        # A estrutura antiga inteira precisa coincidir, incluindo hash e chaves.
+        validate(snapshot, old)
+        return {**snapshot, 'schema': schema, 'schema_version': local['schema_version'],
+                'keys': local['keys'], 'tables': {**snapshot['tables'], table: {}}}
+
+    if (table not in remote['schema']['tables'] and base
+            and table in base['schema']['tables']):
+        raise ValueError('O índice compartilhado regrediu para uma estrutura sem basal. Preserve o histórico e revise as instalações.')
+    return upgrade(base), upgrade(remote)
 
 
 def merge_database(base, local, remote):

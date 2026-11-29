@@ -143,6 +143,10 @@ a compartilhada e com a base de sincronização da instalação.
 
 Uma diferença bloqueia a operação **antes de publicar dados ou aplicar mudanças
 locais**. A sincronização não executa SQL recebido do Drive e não instala DDL.
+O erro informa as categorias de contratos divergentes (por exemplo, views,
+tabelas/colunas ou chaves primárias), sem mostrar SQL ou registros dos atletas.
+Essa indicação ajuda a diagnosticar instalações do Setup; não comprova sozinha
+qual migração está ausente. Preserve o índice compartilhado e a base local.
 Migrações são arquivos versionados distribuídos pelo aplicativo em
 `backend/migrations/`; sua aplicação continua explícita, conforme o guia dessa
 pasta. Atualizar apenas a view em uma máquina não atualiza as demais.
@@ -156,6 +160,19 @@ comum antigo não pode adotar automaticamente o novo índice: requer revisão da
 base e atualização coordenada. Não apague `sync-state.json` para contornar
 incompatibilidade, pois isso perde o histórico necessário às exclusões/conflitos.
 Os limites de estrutura suportada são os mesmos do [backup lógico](backups.md).
+
+A partir do release 1.0.6, um índice anterior à migração
+`20261118_thermography_baseline.sql` pode receber a estrutura com
+`termografia_basal` durante a sincronização normal. Isso exige que a diferença
+seja exclusivamente a tabela e seus contratos exatos, com o restante da
+estrutura, hash e chaves válidos. A tabela já precisa existir no banco local.
+O índice antigo é representado em memória com uma tabela basal vazia; os demais
+registros e o último estado comum são preservados para a mesclagem. Preferências
+basais locais continuam participando da sincronização. Não há DDL remoto nem
+remoção dos índices anteriores. Uma regressão do Drive para o contrato antigo
+após a instalação já ter uma base com basal é recusada. Todos os computadores
+devem ser atualizados para ler o novo contrato; outras divergências continuam
+bloqueando a operação.
 
 Quando local e Drive já possuem exatamente o mesmo schema com as duas novas
 views térmicas, uma instalação com base anterior a essas migrações pode atualizar

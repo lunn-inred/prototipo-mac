@@ -337,10 +337,12 @@ def synchronize(*, desktop=False, schema_transition=False, progress=lambda text:
                             merged = local
                         else:
                             if remote:
-                                database_base = _compatible_database_base(
+                                database_base, remote_database = sync_data.compatible_baseline_schema(
                                     baseline['database'] if baseline else None, local, remote['database'])
+                                database_base = _compatible_database_base(
+                                    database_base, local, remote_database)
                                 database_base, comparison_local, comparison_remote = _align_regional_measure_ids(
-                                    database_base, local, remote['database'])
+                                    database_base, local, remote_database)
                                 base_database, comparison, remote_database = sync_data.prepare_thermal_merge(
                                     database_base, comparison_local, comparison_remote,
                                     local_pairs, drive_pairs)

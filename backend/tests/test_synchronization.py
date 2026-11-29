@@ -11,6 +11,68 @@ from uuid import uuid4
 from backend.mac_api.modules.backups import sync_data as data, synchronization as sync
 
 
+class BaselineSchemaCompatibilityTests(unittest.TestCase):
+    def states(self):
+        table = 'termografia_basal'
+        schema = dict(tables={'atleta': [dict(name='id_atleta', generated=''), dict(name='nome', generated='')]},
+            constraints=[], indexes=[], foreign_keys=[], triggers=[], owners=[], views=[], functions=[], sequences=[])
+        old = dict(schema=schema, schema_version=data.fingerprint(schema), keys={'atleta': ['id_atleta']},
+            tables={'atleta': {'["1"]': dict(id_atleta='1', nome='old')}}, sequence_values={})
+        local = deepcopy(old)
+        local['schema']['tables'][table] = [dict(name=name, type=kind, required=True, identity='', generated='', default=default)
+            for name, kind, default in [('id_atleta', 'integer', None), ('analysis_id', 'uuid', None),
+                                       ('updated_at', 'timestamp with time zone', 'CURRENT_TIMESTAMP')]]
+        local['schema']['constraints'] = [[table, table + '_id_atleta_fkey', 'FOREIGN KEY (id_atleta) REFERENCES atleta(id_atleta)'],
+                                        [table, table + '_pkey', 'PRIMARY KEY (id_atleta)']]
+        local['schema']['indexes'] = [[table, table + '_pkey',
+            'CREATE UNIQUE INDEX termografia_basal_pkey ON public.termografia_basal USING btree (id_atleta)']]
+        local['schema']['foreign_keys'] = [dict(child=table, parent='atleta', columns=['id_atleta'], references=['id_atleta'])]
+        local['schema_version'] = data.fingerprint(local['schema'])
+        local['keys'][table] = ['id_atleta']
+        local['tables'][table] = {'["1"]': dict(id_atleta='1', analysis_id=str(uuid4()), updated_at='2026-11-29 00:00:00+00')}
+        return old, local
+
+    def test_old_index_receives_basal_without_losing_local_preferences_or_remote_edits(self):
+        old, local = self.states()
+        remote = deepcopy(old)
+        remote['tables']['atleta']['["1"]']['nome'] = 'remote edit'
+        original = deepcopy((old, local, remote))
+        for base in (None, old):
+            upgraded_base, upgraded_remote = data.compatible_baseline_schema(base, local, remote if base else old)
+            merged = data.merge_database(upgraded_base, local, upgraded_remote)
+            self.assertEqual(merged['tables']['termografia_basal'], local['tables']['termografia_basal'])
+            if base:
+                self.assertEqual(merged['tables']['atleta'], remote['tables']['atleta'])
+        self.assertEqual((old, local, remote), original)
+
+    def test_upgrade_preserves_conflicts_and_accepts_new_remote_with_old_base(self):
+        old, local = self.states()
+        remote = deepcopy(local)
+        base, remote = data.compatible_baseline_schema(old, local, remote)
+        local['tables']['atleta']['["1"]']['nome'] = 'local edit'
+        remote['tables']['atleta']['["1"]']['nome'] = 'remote edit'
+        with self.assertRaisesRegex(ValueError, 'Conflito'):
+            data.merge_database(base, local, remote)
+
+    def test_other_schema_changes_bad_hash_and_downgrade_are_rejected(self):
+        old, local = self.states()
+        for changed in ('views', 'schema_version', 'keys', 'tables'):
+            remote = deepcopy(old)
+            if changed == 'views':
+                remote['schema']['views'] = [['v', 'different SQL']]
+                remote['schema_version'] = data.fingerprint(remote['schema'])
+            elif changed == 'schema_version':
+                remote[changed] = 'invalid'
+            elif changed == 'keys':
+                remote[changed]['atleta'] = ['nome']
+            else:
+                remote[changed] = {}
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                data.compatible_baseline_schema(old, local, remote)
+        with self.assertRaisesRegex(ValueError, 'regrediu'):
+            data.compatible_baseline_schema(local, local, old)
+
+
 class SyncStagingTests(unittest.TestCase):
     def test_stage_uses_writable_backup_directory(self):
         with TemporaryDirectory() as temporary:
@@ -279,6 +341,22 @@ class SyncMergeTests(unittest.TestCase):
         remote = deepcopy(local)
         remote['schema']['views'] = ['v2']
         with self.assertRaisesRegex(ValueError, 'Estrutura incompatível'):
+            data.validate(remote, local)
+
+    def test_schema_error_identifies_contracts_without_sql_or_private_rows(self):
+        local = dict(schema={'tables': {}, 'views': [['v', 'local SQL']]},
+                     schema_version='one', keys={}, tables={})
+        remote = deepcopy(local)
+        remote['schema']['views'][0][1] = 'private SQL'
+        remote['tables'] = {'private athlete': {}}
+        with self.assertRaises(ValueError) as error:
+            data.validate(remote, local)
+        self.assertIn('Contratos divergentes: views', str(error.exception))
+        self.assertNotIn('private', str(error.exception))
+        self.assertNotIn('local SQL', str(error.exception))
+        remote = deepcopy(local)
+        remote['schema_version'] = 'different'
+        with self.assertRaisesRegex(ValueError, 'identificação da versão'):
             data.validate(remote, local)
 
     def test_explicit_thermal_schema_transition_requires_unchanged_drive_head(self):

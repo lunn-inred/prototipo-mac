@@ -12,6 +12,78 @@ from desktop import windows_os, windows_runtime, windows_setup
 
 
 class WindowsSetupTests(unittest.TestCase):
+    def test_install_permissions_use_qualified_user_and_setup_account(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            common, app = root / 'common', root / 'app'
+            security = SimpleNamespace(SidTypeUser=1,
+                LookupAccountName=Mock(return_value=('user-sid', 'ESNUPI', 1)),
+                ConvertSidToStringSid=lambda sid: sid)
+            with patch.dict('sys.modules', win32security=security,
+                    win32api=SimpleNamespace(GetComputerName=lambda: 'ESNUPI')), \
+                 patch.object(windows_os, 'known_directory', return_value=common), \
+                 patch.object(windows_setup, 'installation_file', return_value=common / 'installation.json'), \
+                 patch.object(windows_os, 'service_configuration', return_value=None), \
+                 patch.object(windows_setup, 'choose_port', return_value=55434), \
+                 patch.object(windows_os, 'authorized_group', return_value='group-sid'), \
+                 patch.object(windows_os, 'current_sid', return_value='setup-sid'), \
+                 patch.object(windows_os, 'protect') as protect, \
+                 patch.object(windows_os, 'run_tool', side_effect=RuntimeError('test boundary')):
+                with self.assertRaisesRegex(RuntimeError, 'test boundary'):
+                    windows_setup.install(app, 'esnupi')
+            security.LookupAccountName.assert_called_once_with(None, 'ESNUPI\\esnupi')
+            for path in (common, app / 'runtime/pgsql'):
+                self.assertIn(unittest.mock.call(path,
+                    readers=('group-sid', 'user-sid', 'setup-sid', 'S-1-5-19')), protect.call_args_list)
+
+    def test_unqualified_user_is_resolved_under_computer_not_as_domain(self):
+        for account_type in (1, 2, 3, 5):
+            with self.subTest(account_type=account_type):
+                network = SimpleNamespace(NetLocalGroupAdd=Mock(), NetLocalGroupAddMembers=Mock())
+                security = SimpleNamespace(SidTypeUser=1, LookupAccountName=Mock(side_effect=[
+                    ('user-sid', 'ESNUPI', account_type), ('group-sid', 'ESNUPI', 4)]),
+                    ConvertSidToStringSid=Mock(return_value='group-sid'))
+                api = SimpleNamespace(GetComputerName=Mock(return_value='ESNUPI'))
+                with patch.dict('sys.modules', win32net=network, win32security=security, win32api=api):
+                    if account_type == 1:
+                        self.assertEqual(windows_os.authorized_group(' esnupi '), 'group-sid')
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, 'usuário Windows'):
+                            windows_os.authorized_group('esnupi')
+                        network.NetLocalGroupAdd.assert_not_called()
+                        network.NetLocalGroupAddMembers.assert_not_called()
+                self.assertEqual(security.LookupAccountName.call_args_list[0].args, (None, 'ESNUPI\\esnupi'))
+
+    def test_authorized_user_is_added_by_resolved_sid(self):
+        for code in (None, 1378, 1387, 5):
+            with self.subTest(code=code):
+                error = OSError('membership failed')
+                error.winerror = code
+                network = SimpleNamespace(NetLocalGroupAdd=Mock(),
+                    NetLocalGroupAddMembers=Mock(side_effect=error if code else None))
+                security = SimpleNamespace(SidTypeUser=1, LookupAccountName=Mock(side_effect=[
+                    ('user-sid', 'domain', 1), ('group-sid', 'domain', 4)]),
+                    ConvertSidToStringSid=Mock(return_value='group-sid'))
+                with patch.dict('sys.modules', win32net=network, win32security=security,
+                        win32api=SimpleNamespace(GetComputerName=lambda: 'HOST')):
+                    if code in (1387, 5):
+                        with self.assertRaises(OSError):
+                            windows_os.authorized_group('domain\\user')
+                    else:
+                        self.assertEqual(windows_os.authorized_group('domain\\user'), 'group-sid')
+                network.NetLocalGroupAddMembers.assert_called_once_with(
+                    None, windows_os.GROUP, 0, [{'sid': 'user-sid'}])
+
+    def test_invalid_user_does_not_create_group(self):
+        network = SimpleNamespace(NetLocalGroupAdd=Mock(), NetLocalGroupAddMembers=Mock())
+        security = SimpleNamespace(LookupAccountName=Mock(side_effect=OSError('invalid user')))
+        with patch.dict('sys.modules', win32net=network, win32security=security,
+                win32api=SimpleNamespace(GetComputerName=lambda: 'HOST')):
+            with self.assertRaises(OSError):
+                windows_os.authorized_group('invalid')
+        network.NetLocalGroupAdd.assert_not_called()
+        network.NetLocalGroupAddMembers.assert_not_called()
+
     def test_service_waits_for_recovery_beyond_sixty_seconds(self):
         service = SimpleNamespace(SC_MANAGER_CONNECT=1, SERVICE_START=16,
             SERVICE_QUERY_STATUS=4, SERVICE_STOPPED=1, SERVICE_RUNNING=4,
@@ -31,9 +103,10 @@ class WindowsSetupTests(unittest.TestCase):
                 error = OSError('group operation failed')
                 error.winerror = code
                 network = SimpleNamespace(NetLocalGroupAdd=Mock(side_effect=error), NetLocalGroupAddMembers=Mock())
-                security = SimpleNamespace(LookupAccountName=Mock(return_value=('sid', None, None)),
+                security = SimpleNamespace(SidTypeUser=1, LookupAccountName=Mock(return_value=('sid', None, 1)),
                                            ConvertSidToStringSid=Mock(return_value='group-sid'))
-                with patch.dict('sys.modules', win32net=network, win32security=security):
+                with patch.dict('sys.modules', win32net=network, win32security=security,
+                        win32api=SimpleNamespace(GetComputerName=lambda: 'HOST')):
                     if code == 5:
                         with self.assertRaises(OSError):
                             windows_os.authorized_group('user')
