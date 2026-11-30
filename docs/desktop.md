@@ -117,6 +117,11 @@ source .venv/bin/activate
 python desktop.py
 ```
 
+No Linux, o inicializador ignora `GSETTINGS_SCHEMA_DIR` quando ela aponta para
+um aplicativo Snap e retira as entradas Snap de `XDG_DATA_DIRS`. O terminal
+integrado do VS Code pode herdar esses caminhos privados, que entram em conflito
+com as bibliotecas gráficas do sistema.
+
 O `python desktop.py` não inicia nem encerra a API. Ele utiliza a URL configurada
 em `MAC_API_BASE_URL`, que no modelo aponta para `http://127.0.0.1:8000`.
 Quando a inicialização estiver correta, seu terminal apresentará:
