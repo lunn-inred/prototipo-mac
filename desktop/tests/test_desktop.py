@@ -7,6 +7,30 @@ from unittest.mock import Mock, patch
 
 import desktop.launcher as desktop
 class DesktopLauncherTests(unittest.TestCase):
+    def test_linux_gui_ignores_snap_private_gsettings_schemas(self):
+        with patch.dict(os.environ, {"GSETTINGS_SCHEMA_DIR": "/home/user/snap/code/282/.local/share/glib-2.0/schemas"}):
+            desktop.prepare_linux_gui_environment()
+            self.assertNotIn("GSETTINGS_SCHEMA_DIR", os.environ)
+
+    def test_linux_gui_preserves_other_gsettings_schema_paths(self):
+        with patch.dict(os.environ, {"GSETTINGS_SCHEMA_DIR": "/opt/mac/schemas"}):
+            desktop.prepare_linux_gui_environment()
+            self.assertEqual(os.environ["GSETTINGS_SCHEMA_DIR"], "/opt/mac/schemas")
+
+    def test_linux_gui_filters_snap_data_directories(self):
+        data_dirs = "/home/user/snap/code/282/.local/share:/snap/code/282/usr/share:/usr/share/ubuntu:/usr/share:/var/lib/snapd/desktop"
+        with patch.dict(os.environ, {"XDG_DATA_DIRS": data_dirs}):
+            desktop.prepare_linux_gui_environment()
+            self.assertEqual(
+                os.environ["XDG_DATA_DIRS"],
+                "/usr/share/ubuntu:/usr/share:/var/lib/snapd/desktop",
+            )
+
+    def test_linux_gui_restores_default_when_only_snap_data_directories_remain(self):
+        with patch.dict(os.environ, {"XDG_DATA_DIRS": "/snap/code/282/usr/share"}):
+            desktop.prepare_linux_gui_environment()
+            self.assertNotIn("XDG_DATA_DIRS", os.environ)
+
     def test_managed_api_logging_includes_backend_without_http_request_logs(self):
         with tempfile.TemporaryDirectory() as directory, \
              patch('uvicorn.run') as run, \

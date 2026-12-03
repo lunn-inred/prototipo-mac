@@ -20,9 +20,29 @@ if sys.platform == 'win32' and getattr(sys, 'frozen', False):
     if sys.stderr is None:
         sys.stderr = open(os.devnull, 'w', encoding='utf-8')
 
-if sys.platform.startswith("linux"):
+def prepare_linux_gui_environment() -> None:
+    """Evita dados gráficos privados herdados de aplicativos Snap."""
+    schema_dir = os.environ.get("GSETTINGS_SCHEMA_DIR")
+    if schema_dir and "snap" in Path(schema_dir).parts:
+        os.environ.pop("GSETTINGS_SCHEMA_DIR", None)
+    data_dirs = os.environ.get("XDG_DATA_DIRS")
+    if data_dirs:
+        inherited_directories = data_dirs.split(os.pathsep)
+        directories = [
+            directory for directory in inherited_directories
+            if "snap" not in Path(directory).parts
+        ]
+        if len(directories) != len(inherited_directories):
+            if directories:
+                os.environ["XDG_DATA_DIRS"] = os.pathsep.join(directories)
+            else:
+                os.environ.pop("XDG_DATA_DIRS", None)
     # Qt 6 fornece um Chromium compatível com o frontend do Streamlit atual.
     os.environ.setdefault("QT_API", "pyside6")
+
+
+if sys.platform.startswith("linux"):
+    prepare_linux_gui_environment()
 
 import webview
 from streamlit_desktop_app import start_desktop_app
