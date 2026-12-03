@@ -207,6 +207,24 @@ Clique em **Abrir** e compare a primeira abertura com a reabertura. A legenda
 `MEASURED` mostra os limites recebidos do navegador. Essa tela é apenas uma
 fixture de diagnóstico, não faz parte da navegação do produto.
 
+Para testar os editores reais de caixas e divisões com uma imagem sintética,
+use `python -m streamlit run frontend/tests/fixtures/thermal_editors_browser_app.py`.
+Confira abrir, aplicar uma área, concluir, avançar para a divisão anatômica,
+arrastar as linhas, fechar pelo X e voltar à seleção das pernas. Verifique também
+a reabertura e uma janela menor. Essa fixture não usa banco nem API.
+
+`frontend.tests.test_dialog_measurement_js` executa o observador JavaScript com
+DOM e temporizadores controlados: ausência de notificações na abertura,
+ausência de reruns sem mudança de dimensões e resize real. Requer Node no PATH ou indicado por
+`MAC_TEST_NODE_BINARY`; sem ele, esses cinco testes são ignorados explicitamente.
+
+`thermal_wizard_browser_app.py`, na mesma pasta de fixtures, executa a página
+real com frente/costas sintéticas e API simulada. O parâmetro `?delay=2` atrasa
+a segunda vista; `&no_measurement=1` desativa a medição para conferir que o
+editor continua utilizável, sem depender de trocar de perna. Não acessa banco.
+`frontend.tests.test_thermal_page_lifecycle` verifica que as etapas intermediárias
+devolvem o controle ao Streamlit, permitindo limpar o diálogo após **Concluir**.
+
 Para conferir o popup de análises anteriores com listas longas de atletas e
 análises fictícios, sem API nem banco:
 
@@ -223,3 +241,11 @@ Eles verificam navegação, rascunho, prévias e atualização das divisões, ma
 substituem uma revisão visual do arraste no navegador/WebView. Testes opcionais
 com PostgreSQL e LlamaParse só executam quando explicitamente habilitados.
 Não use credenciais do Supabase de produção nos testes de escrita.
+
+`backend.tests.test_processing_maintenance` verifica que o processamento térmico
+sem persistência continua autenticado e disponível durante manutenção, enquanto
+cadastros permanecem bloqueados. `backend.tests.test_sync_postgres` também simula
+catálogos regionais com IDs distintos: recebimentos não geram novas revisões,
+alterações reais propagam e os vínculos locais são preservados. Esse último teste
+exige exclusivamente o PostgreSQL `mac_test` descartável descrito acima; o Drive
+é simulado em memória, sem acessar a conta real.

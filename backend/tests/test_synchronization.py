@@ -107,6 +107,14 @@ class SyncStagingTests(unittest.TestCase):
 
 
 class SyncMergeTests(unittest.TestCase):
+    def test_sequence_representation_does_not_publish_but_next_id_changes_do(self):
+        before = dict(schema={'sequences': [['ids', 1, 1, 100, 1, False]]},
+                      tables={'atleta': {}}, sequence_values={'ids': [4, True]})
+        after = {**before, 'sequence_values': {'ids': [5, False]}}
+        self.assertTrue(sync._equivalent_database(before, after))
+        self.assertFalse(sync._equivalent_database(before, {**after, 'sequence_values': {'ids': [6, False]}}))
+        self.assertFalse(sync._equivalent_database(before, {**after, 'tables': {'atleta': {'1': {'nome': 'Teste'}}}}))
+
     def test_staging_uses_writable_backups_and_permission_failure_is_not_retried(self):
         with TemporaryDirectory() as temporary:
             directory = Path(temporary)

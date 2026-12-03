@@ -203,7 +203,7 @@ def edit_thermal_boxes(
 ) -> None:
     item = st.session_state["thermography_items"][item_key]
     if message := st.session_state.pop(f"thermal_box_message_{item_key}", None):
-        st.success(message)
+        st.toast(message)
     target_label = st.radio(
         "Área", ("Perna esquerda", "Perna direita", "Barra de cores"),
         horizontal=True,
@@ -271,7 +271,7 @@ def edit_thermal_mask(
     item = st.session_state["thermography_items"][item_key]
     analysis = item.get("analysis", analysis)
     if message := st.session_state.pop(f"thermal_mask_message_{item_key}", None):
-        st.success(message)
+        st.toast(message)
     controls = st.columns(3)
     target_label = controls[0].radio(
         "Perna", ("Perna esquerda", "Perna direita"), horizontal=True,

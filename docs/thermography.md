@@ -131,21 +131,28 @@ watershed (ou delimitadas manualmente) e mantêm suas coordenadas depois de
 exclusões pelo pincel. Os canvases
 dos pop-ups são centralizados.
 Cada abertura de editor cria uma identidade nova para o canvas e para o
-componente de medição da janela. Ao voltar entre regiões, divisão anatômica e
+observador de redimensionamento. O diálogo usa o ciclo de vida padrão do
+Streamlit, sem recriar fragmentos dinamicamente nem suprimir seu conteúdo por
+comparação de contadores da sessão. Fechar pelo X encerra o fragmento com uma
+atualização da página. Ao voltar entre regiões, divisão anatômica e
 segmentação, o popup é remontado com os ajustes atuais da análise, sem reutilizar
 o desenho da abertura anterior. Reruns dentro do mesmo popup mantêm a identidade
 para permitir continuar a edição; máscaras aplicadas e divisões salvas permanecem
 no rascunho.
+A página termina normalmente nas etapas intermediárias, sem interromper a
+execução com `st.stop()`, para permitir a limpeza dos diálogos concluídos.
 
 Os diálogos de edição ocupam até 96% da largura da janela, limitados a 1600 px,
-e seu conteúdo usa 100% dessa área. Um componente mede a altura útil da janela
-e a posição do editor, reservando espaço para controles, toolbar e botões.
-O canvas reduz ou amplia sua prévia para caber nessa área, sem scroll do diálogo;
-a medição é repetida após a montagem/transição da janela, e a última dimensão
-válida é preservada para evitar reabrir com uma prévia pequena. Na primeira
-abertura, o editor usa um tamanho compacto provisório se a medição ainda não
-chegou, evitando deixar o pop-up vazio em WebViews. Assim que recebe uma medida
-estável, ajusta o canvas à janela; a medição também cobre montagem tardia.
+com altura estável conforme a janela e conteúdo usando 100% dessa área.
+Confirmações de aplicação aparecem em toast, sem empurrar os controles.
+O tamanho da janela é capturado na página, antes da abertura, e os limites do
+canvas reservam espaço para controles, toolbar e botões. O editor não espera
+uma notificação assíncrona para desenhar: se a captura não estiver disponível,
+usa dimensões de reserva utilizáveis. A dimensão é preservada nos reruns da
+mesma abertura e só é recalculada se a janela mudar de tamanho. O observador do
+popup não emite notificações na abertura, não faz polling nem reenvios; reage
+somente ao redimensionamento. Em janelas muito curtas, o diálogo permite
+rolagem para alcançar os controles.
 Os botões têm
 uma margem inferior reservada. **Concluir** é a ação destacada; aplicar,
 restaurar e confirmar registros são ações secundárias. As barras cinzas do canvas

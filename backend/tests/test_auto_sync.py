@@ -112,6 +112,8 @@ class AutoSyncTests(unittest.TestCase):
         self.assertTrue(_is_sync_write('POST', '/api/v1/thermography/drafts'))
         self.assertFalse(_is_sync_write('POST', '/api/v1/gps/preview'))
         self.assertFalse(_is_sync_write('POST', '/api/v1/backups/sync'))
+        self.assertFalse(_is_sync_write('POST', '/api/v1/thermography/operations/image_regions'))
+        self.assertFalse(_is_sync_write('POST', '/api/v1/thermography/segment'))
 
     def test_api_lifespan_starts_and_stops_background_worker(self):
         handle = object()

@@ -103,6 +103,52 @@ class SyncPostgresTests(unittest.TestCase):
     def athlete(self, name='Teste'):
         return self.execute('INSERT INTO public.atleta(nome) VALUES(%s) RETURNING id_atleta', (name,))[0][0]
 
+    def test_different_regional_catalog_ids_converge_without_revision_ping_pong(self):
+        for name in ('20261115_thermography_regional_zones.sql', '20261116_thermography_regional_eva.sql'):
+            self.execute((Path(__file__).resolve().parents[1] / 'migrations' / name).read_text(encoding='utf-8'))
+        initial = self.capture()
+        other = deepcopy(initial)
+        mapping = {r['id_medida']: str(int(r['id_medida']) + 1000)
+                   for r in initial['tables']['medida'].values()
+                   if r['nome'].startswith('EVA_') or '_ZONA_' in r['nome']}
+        self.assertEqual(len(mapping), 64)
+        other['tables']['medida'] = {
+            sync_data.canonical([mapping.get(r['id_medida'], r['id_medida'])]):
+                {**r, 'id_medida': mapping.get(r['id_medida'], r['id_medida'])}
+            for r in initial['tables']['medida'].values()}
+        owner = next(row for row in initial['schema']['owners'] if row[:2] == ['medida', 'id_medida'])
+        sequence = owner[2].split('.')[-1]
+        maximum = max(map(int, mapping.values()))
+        self.execute('SELECT setval(%s::regclass,%s,true)', (owner[2], maximum))
+        other['sequence_values'][sequence] = [maximum, True]
+        self.states['B'] = other
+        athlete = self.athlete()
+        measure = next(iter(mapping))
+        self.execute('INSERT INTO public.medida_valor(id_atleta,id_medida,data,valor) VALUES(%s,%s,%s,%s)',
+                     (athlete, int(measure), date(2026, 12, 2), 3))
+        sync.synchronize()
+        shared_head = sync._identity(sync._head(self.drive))
+        self.activate('B')
+        sync.synchronize()
+        settled_head = sync._identity(sync._head(self.drive))
+        self.assertEqual(settled_head, shared_head)
+        self.assertEqual(self.execute('SELECT id_medida::text,valor::text FROM public.medida_valor'),
+                         [(mapping[measure], '3')])
+        self.activate('A')
+        sync.synchronize()
+        self.assertEqual(sync._identity(sync._head(self.drive)), settled_head)
+        self.activate('B')
+        sync.synchronize()
+        self.assertEqual(sync._identity(sync._head(self.drive)), settled_head)
+        self.execute('UPDATE public.medida_valor SET valor=4')
+        sync.synchronize()
+        changed_head = sync._identity(sync._head(self.drive))
+        self.assertNotEqual(changed_head, settled_head)
+        self.activate('A')
+        sync.synchronize()
+        self.assertEqual(sync._identity(sync._head(self.drive)), changed_head)
+        self.assertEqual(self.execute('SELECT id_medida::text,valor::text FROM public.medida_valor'), [(measure, '4')])
+
     def test_two_computers_share_database_and_zip_then_merge_independent_changes(self):
         athlete = self.athlete()
         registered = register_analysis(athlete_id=athlete, athlete_name='Teste', collected_at=date(2026,11,1),

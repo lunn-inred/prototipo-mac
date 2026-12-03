@@ -1,6 +1,20 @@
-"""Dimensões do canvas calculadas pela área útil real do diálogo."""
+"""Editores utilizáveis desde a abertura, sem aguardar callbacks do navegador."""
 from functools import lru_cache, wraps
 import streamlit as st
+
+EDITOR_LAYOUT = '''
+<style>
+[data-testid="stDialog"]:has(.st-key-thermal_editor_surface) > div {
+    animation: none !important;
+    transition: none !important;
+}
+[data-testid="stDialog"] [role="dialog"]:has(.st-key-thermal_editor_surface) {
+    height: calc(100dvh - 4rem);
+    overflow-y: auto;
+    transition: none !important;
+}
+</style>
+'''
 
 
 def editor_dialog(title, *, width='large'):
@@ -11,7 +25,14 @@ def editor_dialog(title, *, width='large'):
     Os ajustes persistentes continuam no item da análise, não no canvas antigo.
     """
     def decorate(function):
-        dialog = st.dialog(title, width=width)(function)
+        @wraps(function)
+        def content(*args, **kwargs):
+            st.html(EDITOR_LAYOUT)
+            with st.container(key='thermal_editor_surface'):
+                return function(*args, **kwargs)
+
+        # O próprio Streamlit gerencia o fragmento e o descarta ao fechar/navegar.
+        dialog = st.dialog(title, width=width, on_dismiss='rerun')(content)
 
         @wraps(function)
         def open_editor(*args, **kwargs):
@@ -25,48 +46,67 @@ def editor_dialog(title, *, width='large'):
 def editor_widget_key(key):
     return f'{key}_open_{st.session_state.get("thermal_editor_generation", 0)}'
 
-MEASURE_JS = '''
+VIEWPORT_JS = '''
 export default function({parentElement, setStateValue, data}) {
-    const document = parentElement.ownerDocument;
-    const view = document.defaultView;
-    let last = JSON.stringify(data.reported || null), timer;
-    let candidate = '', candidateSince = 0;
-    function measure() {
-        const dialog = document.querySelector('[data-testid="stDialog"] [role="dialog"]');
-        const root = parentElement.getRootNode();
-        const host = root.host || parentElement;
-        const hostTop = host.getBoundingClientRect().top;
-        // Em alguns WebViews o host de altura zero reporta top=0.
-        const top = hostTop > 0 ? hostTop : Math.floor(view.innerHeight * .3);
-        const available = Math.max(40, view.innerHeight - top - data.reserve);
-        const totalWidth = Math.max(160, (dialog?.clientWidth || view.innerWidth * .9) - 96);
-        const size = {width: Math.floor((totalWidth - (data.columns - 1) * 24) / data.columns),
-                      height: Math.floor(available)};
-        const signature = JSON.stringify(size);
-        if (signature !== candidate) {
-            candidate = signature;
-            candidateSince = view.performance.now();
-            return;
-        }
-        // Aguardar a estabilização do layout/animação antes de desenhar o canvas.
-        if (view.performance.now() - candidateSince < 180) return;
-        if (signature !== last) {
+    const doc = parentElement.ownerDocument;
+    const view = doc.defaultView;
+    let last = `${data.reported?.width}x${data.reported?.height}`;
+    function report() {
+        // Durante a edição, só o observador do próprio diálogo deve atualizá-lo.
+        if (!doc.querySelector('[data-testid="stDialog"] [role="dialog"]')) {
+            const viewport = {width: view.innerWidth, height: view.innerHeight};
+            const signature = `${viewport.width}x${viewport.height}`;
+            if (signature === last) return;
             last = signature;
-            setStateValue('size', size);
+            setStateValue('viewport', viewport);
         }
     }
-    function schedule() {clearTimeout(timer); timer = setTimeout(measure, 120);}
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
-    const dialog = document.querySelector('[data-testid="stDialog"] [role="dialog"]');
-    if (dialog && observer) {observer.observe(dialog); if (dialog.parentElement) observer.observe(dialog.parentElement);}
-    if (observer) observer.observe(parentElement.getRootNode().host || parentElement);
-    view.addEventListener('resize', schedule);
-    // Também cobre montagem tardia: não desistir após um timeout fixo.
-    const poll = setInterval(measure, 100);
-    schedule();
-    return () => {clearTimeout(timer); clearInterval(poll); observer?.disconnect(); view.removeEventListener('resize', schedule);};
+    report();
+    view.addEventListener('resize', report);
+    return () => view.removeEventListener('resize', report);
 }
 '''
+
+MEASURE_JS = '''
+export default function({parentElement, setStateValue}) {
+    const view = parentElement.ownerDocument.defaultView;
+    let last = `${view.innerWidth}x${view.innerHeight}`;
+    let timer;
+    function resized() {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+            const current = `${view.innerWidth}x${view.innerHeight}`;
+            if (current === last) return;
+            last = current;
+            setStateValue('size', {width: view.innerWidth, height: view.innerHeight});
+        }, 150);
+    }
+    // Nenhuma notificação na abertura: o canvas não depende deste componente.
+    view.addEventListener('resize', resized);
+    return () => {clearTimeout(timer); view.removeEventListener('resize', resized);};
+}
+'''
+
+
+@lru_cache(maxsize=1)
+def _viewport_component():
+    return st.components.v2.component('mac.thermal-viewport', html='<span></span>', js=VIEWPORT_JS)
+
+
+def prime_editor_viewport():
+    result = _viewport_component()(key='thermal_viewport_probe', height=0,
+        data={'reported': st.session_state.get('thermal_editor_viewport')},
+        default={'viewport': None}, on_viewport_change=lambda: None)
+    if viewport := _valid_viewport(result.get('viewport')):
+        st.session_state['thermal_editor_viewport'] = viewport
+
+
+def _valid_viewport(value):
+    try:
+        width, height = int(value['width']), int(value['height'])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+    return dict(width=width, height=height) if width > 0 and height > 0 else None
 
 
 @lru_cache(maxsize=1)
@@ -76,14 +116,17 @@ def _measure_component():
 
 def dialog_canvas_limits(key, *, columns=1, toolbar=True):
     cache = st.session_state.setdefault('thermal_dialog_sizes', {})
-    reported = cache.get(key)
+    cache_key = editor_widget_key(key)
     result = _measure_component()(key=editor_widget_key(f'dialog_size_{key}'), height=0,
-                                  data={'columns': columns, 'reserve': 172 + (80 if toolbar else 0), 'reported': reported},
                                   default={'size': None}, on_size_change=lambda: None)
-    size = result.get('size') or reported
-    if size:
-        cache[key] = size
-    else:
-        # Mantém o editor utilizável mesmo quando o WebView não informa o tamanho.
-        size = {'width': 600 if columns == 1 else 360, 'height': 320 if not toolbar else 260}
-    return max(40, min(int(size['width']), 1400)), max(40, min(int(size['height']), 650))
+    resized = _valid_viewport(result.get('size'))
+    if resized:
+        st.session_state['thermal_editor_viewport'] = resized
+        cache.pop(cache_key, None)
+    if cache_key not in cache:
+        viewport = _valid_viewport(st.session_state.get('thermal_editor_viewport')) or dict(width=1280, height=800)
+        total_width = min(viewport['width'] * .96, 1600) - 96
+        width = (total_width - (columns - 1) * 24) / columns
+        height = viewport['height'] - 392 - (80 if toolbar else 0)
+        cache[cache_key] = (max(40, min(int(width), 1400)), max(40, min(int(height), 650)))
+    return cache[cache_key]

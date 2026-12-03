@@ -11,10 +11,12 @@ from frontend.streamlit.components.thermography.forms import render_forms
 from frontend.streamlit.components.thermography.regional_summary import render_regional_summary
 from frontend.streamlit.components.thermography.save_flow import render_pending_save
 from frontend.streamlit.components.thermography.draft_state import reset_after_saved_analysis
+from frontend.streamlit.components.thermography.dialog_layout import prime_editor_viewport
 from frontend.streamlit.components.thermography.wizard import render_wizard, navigate
 
 st.set_page_config(page_title="MAC Performance | Termografia", page_icon="🌡️", layout="wide")
 reset_after_saved_analysis()
+prime_editor_viewport()
 if sync := st.session_state.pop('thermal_metadata_sync', None):
     st.session_state.update(sync['updates'])
     st.session_state.pop(sync['editor'], None)
@@ -115,102 +117,101 @@ if result is None:
     render_pending_save()
     # st.divider()
     # render_forms(athletes, editor_label_by_athlete_id, athlete_id_by_editor_label)
-    st.stop()
-
-draft, views, items, view_metrics, pair_signature = result
-selected_player_id = draft['player']
-mass, pain_score, observations = draft['mass'], draft['pain'], draft['notes']
-
-stored_metrics: dict[str, Any] = st.session_state.setdefault(
-    "thermography_metrics", {}
-)
-if all(view_metrics.values()):
-    summary = summarize_pair(view_metrics)
-    front_pixels, back_pixels = summary['front']['hot_pixels'], summary['back']['hot_pixels']
-    front_area, back_area = summary['front']['total_pixels'], summary['back']['total_pixels']
-    front_percentage, back_percentage = summary['front']['hot_percentage'], summary['back']['hot_percentage']
-    selected_player = athletes_by_id.get(selected_player_id)
-    record = {
-        "Jogador": (
-            editor_label_by_athlete_id.get(int(selected_player_id))
-            if selected_player is not None
-            else None
-        ),
-        "Massa": mass,
-        "EVA Dor": pain_score,
-        "Frente": front_pixels,
-        "Verso": back_pixels,
-        "Observações": observations.strip(),
-        "Data da coleta": draft.get('collected_at'),
-    }
-
-    stored_metrics.clear()
-    stored_metrics[pair_signature] = {
-        "thermal_metrics": view_metrics,
-        "record": record,
-    }
-
-    with st.container(border=True, key='thermal_collection_summary'):
-        st.subheader("Resumo da coleta")
-        columns = st.columns([2, 1, 1.4])
-        ids = list(athletes_by_id)
-        with columns[0]:
-            prepared_player_id = st.selectbox(
-                'Jogador *', ids,
-                index=ids.index(selected_player_id) if selected_player_id in ids else None,
-                format_func=lambda value: athlete_label(athletes_by_id[value]),
-                key='thermography_player',
-            )
-        with columns[1]:
-            prepared_mass = st.number_input('Massa (kg) *', min_value=0.1,
-                value=mass, step=0.1, key='thermography_mass')
-        with columns[2]:
-            prepared_day = st.date_input('Data da coleta *', value=draft.get('collected_at'),
-                format='DD/MM/YYYY', key='thermal_summary_date')
-        # Campo interno de compatibilidade; a persistência usa regional_eva.
-        prepared_pain_score = pain_score
-        prepared_observations = st.text_area('Observações', value=observations,
-                                              key='thermography_observations').strip()
-        record.update(Jogador=editor_label_by_athlete_id.get(prepared_player_id),
-                      Massa=prepared_mass, **{'EVA Dor': prepared_pain_score,
-                                             'Observações': prepared_observations,
-                                             'Data da coleta': prepared_day})
-
-        missing_fields = []
-        if prepared_day is None:
-            missing_fields.append('Data da coleta')
-        if prepared_player_id is None:
-            missing_fields.append("Jogador")
-        if prepared_mass is None:
-            missing_fields.append("Massa")
-
-        if missing_fields:
-            st.warning(
-                "Preencha os campos obrigatórios antes do envio ao banco: "
-                + ", ".join(missing_fields)
-                + "."
-            )
-        else:
-            st.success("Registro pronto para envio. Observações permanece opcional.")
-
-        draft.update(player=prepared_player_id, mass=prepared_mass, pain=prepared_pain_score,
-                     notes=prepared_observations, collected_at=prepared_day)
-        # O resumo pode usar o objeto guardado com o cálculo; sincronizar também
-        # o rascunho atual, usado ao voltar às etapas e no salvamento parcial.
-        st.session_state['thermal_draft'] = dict(draft)
-        regional_ready = render_regional_summary(views, items, reviewed_record=draft.copy())
-        st.session_state['thermal_prepared_record'] = dict(athlete_id=prepared_player_id,
-            athlete_name=athletes_by_id.get(prepared_player_id, {}).get('nome', ''), mass=prepared_mass,
-            pain_score=None, regional_eva=draft.get('regional_eva'), observations=prepared_observations, collected_at=prepared_day,
-            views=views, items=items, pair_signature=pair_signature)
-        if not regional_ready:
-            st.session_state['thermal_prepared_record'] = None
-
-    navigate(6)
-    render_pending_save()
-
 else:
-    stored_metrics.clear()
+    draft, views, items, view_metrics, pair_signature = result
+    selected_player_id = draft['player']
+    mass, pain_score, observations = draft['mass'], draft['pain'], draft['notes']
 
-# st.divider()
-# render_forms(athletes, editor_label_by_athlete_id, athlete_id_by_editor_label)
+    stored_metrics: dict[str, Any] = st.session_state.setdefault(
+        "thermography_metrics", {}
+    )
+    if all(view_metrics.values()):
+        summary = summarize_pair(view_metrics)
+        front_pixels, back_pixels = summary['front']['hot_pixels'], summary['back']['hot_pixels']
+        front_area, back_area = summary['front']['total_pixels'], summary['back']['total_pixels']
+        front_percentage, back_percentage = summary['front']['hot_percentage'], summary['back']['hot_percentage']
+        selected_player = athletes_by_id.get(selected_player_id)
+        record = {
+            "Jogador": (
+                editor_label_by_athlete_id.get(int(selected_player_id))
+                if selected_player is not None
+                else None
+            ),
+            "Massa": mass,
+            "EVA Dor": pain_score,
+            "Frente": front_pixels,
+            "Verso": back_pixels,
+            "Observações": observations.strip(),
+            "Data da coleta": draft.get('collected_at'),
+        }
+
+        stored_metrics.clear()
+        stored_metrics[pair_signature] = {
+            "thermal_metrics": view_metrics,
+            "record": record,
+        }
+
+        with st.container(border=True, key='thermal_collection_summary'):
+            st.subheader("Resumo da coleta")
+            columns = st.columns([2, 1, 1.4])
+            ids = list(athletes_by_id)
+            with columns[0]:
+                prepared_player_id = st.selectbox(
+                    'Jogador *', ids,
+                    index=ids.index(selected_player_id) if selected_player_id in ids else None,
+                    format_func=lambda value: athlete_label(athletes_by_id[value]),
+                    key='thermography_player',
+                )
+            with columns[1]:
+                prepared_mass = st.number_input('Massa (kg) *', min_value=0.1,
+                    value=mass, step=0.1, key='thermography_mass')
+            with columns[2]:
+                prepared_day = st.date_input('Data da coleta *', value=draft.get('collected_at'),
+                    format='DD/MM/YYYY', key='thermal_summary_date')
+            # Campo interno de compatibilidade; a persistência usa regional_eva.
+            prepared_pain_score = pain_score
+            prepared_observations = st.text_area('Observações', value=observations,
+                                                  key='thermography_observations').strip()
+            record.update(Jogador=editor_label_by_athlete_id.get(prepared_player_id),
+                          Massa=prepared_mass, **{'EVA Dor': prepared_pain_score,
+                                                 'Observações': prepared_observations,
+                                                 'Data da coleta': prepared_day})
+
+            missing_fields = []
+            if prepared_day is None:
+                missing_fields.append('Data da coleta')
+            if prepared_player_id is None:
+                missing_fields.append("Jogador")
+            if prepared_mass is None:
+                missing_fields.append("Massa")
+
+            if missing_fields:
+                st.warning(
+                    "Preencha os campos obrigatórios antes do envio ao banco: "
+                    + ", ".join(missing_fields)
+                    + "."
+                )
+            else:
+                st.success("Registro pronto para envio. Observações permanece opcional.")
+
+            draft.update(player=prepared_player_id, mass=prepared_mass, pain=prepared_pain_score,
+                         notes=prepared_observations, collected_at=prepared_day)
+            # O resumo pode usar o objeto guardado com o cálculo; sincronizar também
+            # o rascunho atual, usado ao voltar às etapas e no salvamento parcial.
+            st.session_state['thermal_draft'] = dict(draft)
+            regional_ready = render_regional_summary(views, items, reviewed_record=draft.copy())
+            st.session_state['thermal_prepared_record'] = dict(athlete_id=prepared_player_id,
+                athlete_name=athletes_by_id.get(prepared_player_id, {}).get('nome', ''), mass=prepared_mass,
+                pain_score=None, regional_eva=draft.get('regional_eva'), observations=prepared_observations, collected_at=prepared_day,
+                views=views, items=items, pair_signature=pair_signature)
+            if not regional_ready:
+                st.session_state['thermal_prepared_record'] = None
+
+        navigate(6)
+        render_pending_save()
+
+    else:
+        stored_metrics.clear()
+
+    # st.divider()
+    # render_forms(athletes, editor_label_by_athlete_id, athlete_id_by_editor_label)

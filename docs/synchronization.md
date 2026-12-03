@@ -186,6 +186,11 @@ não são alterados. Definições divergentes, colisões com outras medidas e re
 externas não suportadas bloqueiam a operação. Essa regra não se aplica a atletas,
 GPS, saltos ou medidas fora do catálogo regional conhecido.
 
+Cada instalação preserva seus IDs regionais locais; o índice compartilhado
+preserva os IDs do catálogo já publicado. Receber esses mesmos dados em outro
+computador não publica uma revisão só pela diferença dos IDs. Contadores de
+sequência equivalentes também são comparados pelo próximo ID efetivo.
+
 ## Segurança e recuperação
 
 - Exige banco local, login Google e chave da API. Nunca usa Supabase como fallback.
@@ -193,6 +198,10 @@ GPS, saltos ou medidas fora do catálogo regional conhecido.
   Use uma única API por banco/diretório e não execute scripts de escrita externos.
   O bloqueio também ocorre na sincronização automática; salvamentos feitos
   nesse intervalo devem ser repetidos após a operação concluir.
+  Prévia, segmentação e edição térmica que processam somente imagens/matrizes
+  enviadas na requisição continuam disponíveis, com autenticação, pois não
+  consultam nem gravam dados persistidos. Abrir/fechar o editor não marca uma
+  gravação pendente de sincronização.
 - SQL é aplicado com INSERT/UPDATE/DELETE dos registros alterados, **sem TRUNCATE**,
   respeitando vínculos e reajustando sequências para não reutilizar IDs antigos.
 - Antes de alterar o SQL local, gera um ZIP preventivo completo em

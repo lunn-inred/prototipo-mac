@@ -154,6 +154,16 @@ def _align_regional_measure_ids(base, local, remote):
     return normalize(base) if base else None, local, normalize(remote)
 
 
+def _equivalent_database(left, right):
+    """RESTART e nextval podem representar o mesmo próximo ID de formas distintas."""
+    def normalized(snapshot):
+        increments = {row[0]: row[4] for row in snapshot['schema']['sequences']}
+        return {**snapshot, 'sequence_values': {
+            name: [int(value) + increments[name] if called else int(value), False]
+            for name, (value, called) in snapshot['sequence_values'].items()}}
+    return normalized(left) == normalized(right)
+
+
 def _baseline(path, scope):
     if not path.exists():
         return None
@@ -351,6 +361,11 @@ def synchronize(*, desktop=False, schema_transition=False, progress=lambda text:
                                 merged = local
                         winners = sync_data.merge(baseline['analyses'] if baseline else {}, here, comparison_remote_files,
                                                   scope='análises')
+                        shared_database = merged
+                        if remote:
+                            # IDs locais continuam locais. No índice compartilhado,
+                            # preserva os IDs do catálogo regional já publicado.
+                            _, _, shared_database = _align_regional_measure_ids(None, remote['database'], merged)
                         progress('Preparando somente as análises novas ou alteradas do Drive.')
                         staged, downloaded = _prepare_files(drive, winners, local_files,
                             remote['analyses'] if remote else {}, stage, work)
@@ -371,13 +386,13 @@ def synchronize(*, desktop=False, schema_transition=False, progress=lambda text:
                         sync_data.apply(cursor, local, merged)
                         # Renomear pelo ID existente; não criar pastas de mesmo nome.
                         drive.rename_sync_folder()
-                        if remote and merged == remote['database'] and winners == there:
+                        if remote and _equivalent_database(shared_database, remote['database']) and winners == there:
                             commit, uploaded = remote, 0
                             if _identity(_head(drive)) != _identity(head):
                                 raise ValueError('O Drive mudou durante a leitura. Tente sincronizar novamente.')
                         else:
                             progress('Enviando ZIPs alterados e publicando o índice de sincronização.')
-                            commit, uploaded = _publish(drive, head, merged, winners, local_files,
+                            commit, uploaded = _publish(drive, head, shared_database, winners, local_files,
                                 remote['analyses'] if remote else {}, work, service._installation())
                         publication.publish(stage)
                         commit_started = True

@@ -64,7 +64,6 @@ def require_api_key(
 from backend.mac_api.core.maintenance import normal_operation
 router = APIRouter(prefix="/api/v1", dependencies=[Depends(require_api_key), Depends(normal_operation)])
 from backend.mac_api.modules.thermography.operations import router as processing_router
-router.include_router(processing_router)
 from backend.mac_api.modules.thermography.archive_routes import router as archive_router
 router.include_router(archive_router)
 from backend.mac_api.modules.analytics.operations import OPERATIONS as ANALYTICS
@@ -413,6 +412,9 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     app.include_router(router)
+    # Processamento puro usa apenas o payload recebido, sem banco ou arquivos
+    # persistidos. Mantém autenticação, mas não disputa o bloqueio de manutenção.
+    app.include_router(processing_router, prefix='/api/v1', dependencies=[Depends(require_api_key)])
     from backend.mac_api.modules.backups.routes import router as backups_router
     app.include_router(backups_router, prefix='/api/v1', dependencies=[Depends(require_api_key)])
     return app
