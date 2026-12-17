@@ -1,3 +1,5 @@
+import base64
+import io
 import json
 import os
 from datetime import date
@@ -74,6 +76,28 @@ class ArchiveTests(unittest.TestCase):
         self.assertNotEqual(first['id'], second['id'])
         self.assertEqual(len(archive.list_analyses(123)), 2)
         self.assertEqual(archive.list_analyses(124), [])
+
+    def test_extra_photo_keeps_original_bytes_and_is_outside_thermal_views(self):
+        buffer = io.BytesIO()
+        Image.new('RGB', (6, 4), 'blue').save(buffer, format='JPEG')
+        raw = buffer.getvalue()
+        photo = dict(name='contexto.jpg', content=base64.b64encode(raw).decode('ascii'))
+        payload = dict(athlete_id=123, athlete_name='Atleta', collected_at='2026-10-14',
+                       views=encode(example_views()), extra_photos=[photo])
+        response = self.client.post('/api/v1/thermography/analyses', headers=self.headers, json=payload)
+        self.assertEqual(response.status_code, 201, response.text)
+        identity = response.json()['id']
+        response = self.client.get(f'/api/v1/thermography/analyses/123/2026-10-14/{identity}', headers=self.headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        entry = decode(response.json())
+        self.assertEqual(entry['extra_photos'], [photo])
+        self.assertEqual(set(entry['views']), {'front', 'back'})
+        folder = Path(self.directory.name) / 'atleta_123' / '2026-10-14' / f'analise_{identity}'
+        self.assertEqual((folder / 'fotos_extras' / '1.jpg').read_bytes(), raw)
+        payload['extra_photos'][0]['content'] = base64.b64encode(b'invalid').decode('ascii')
+        rejected = self.client.post('/api/v1/thermography/analyses', headers=self.headers, json=payload)
+        self.assertEqual(rejected.status_code, 422, rejected.text)
+        self.assertEqual(len(archive.list_analyses(123)), 1)
 
     def test_invalid_input_leaves_no_partial_directory(self):
         views = example_views(); views['front']['segmentation_masks']['right'] = np.zeros((1,1), dtype=bool)

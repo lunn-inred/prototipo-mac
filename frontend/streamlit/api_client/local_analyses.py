@@ -27,10 +27,12 @@ def list_local_analyses(athlete_id, *, include_drafts=False):
 
 
 def save_analysis_changes(athlete_id, athlete_name, collected_at, views, *, mass, pain_score=None, regional_eva=None,
-                          observations='', source=None, overwrite=False, draft=None):
+                          observations='', source=None, overwrite=False, draft=None, extra_photos=None):
     payload = dict(athlete_id=int(athlete_id), athlete_name=athlete_name, collected_at=collected_at.isoformat(),
                    views=encode(views), mass=float(mass), regional_eva=regional_eva,
                    observations=observations, overwrite=overwrite)
+    if extra_photos is not None:
+        payload['extra_photos'] = extra_photos
     if draft:
         payload.update(draft_id=draft['id'], draft_revision=draft['created_at'])
     if source:
@@ -40,11 +42,13 @@ def save_analysis_changes(athlete_id, athlete_name, collected_at, views, *, mass
     return decode(_request('POST', '/api/v1/thermography/analyses/register', json=payload))
 
 
-def register_analysis(athlete_id, athlete_name, collected_at, views, *, mass, pain_score=None, regional_eva=None, observations=''):
+def register_analysis(athlete_id, athlete_name, collected_at, views, *, mass, pain_score=None,
+                      regional_eva=None, observations='', extra_photos=None):
     return decode(_request('POST', '/api/v1/thermography/analyses/register', json={
         'athlete_id': int(athlete_id), 'athlete_name': athlete_name,
         'collected_at': collected_at.isoformat(), 'views': encode(views),
         'mass': float(mass), 'regional_eva': regional_eva, 'observations': observations,
+        **({'extra_photos': extra_photos} if extra_photos is not None else {}),
     }))
 
 

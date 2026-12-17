@@ -1,4 +1,5 @@
 """Arquivo local de análises térmicas, independente das coletas do banco."""
+import base64
 import hashlib
 import json
 import logging
@@ -17,6 +18,7 @@ from .thermal_analysis import count_hot_pixels, leg_part_metrics
 from .analysis_previews import build_thumbnails, legacy_thumbnail
 from .watershed import ALGORITHM_VERSION as ANALYSIS_VERSION
 from .thermal_zones import validate_zone
+from .extra_photos import validate_photos
 
 FORMAT_VERSION = 1
 
@@ -106,7 +108,8 @@ def _validate_view(source):
     return image, temperatures.astype(np.float32), masks, metadata
 
 
-def save_analysis(*, athlete_id, athlete_name, collected_at, views, mass=None, pain_score=None, regional_eva=None, observations='', analysis_id=None):
+def save_analysis(*, athlete_id, athlete_name, collected_at, views, mass=None, pain_score=None, regional_eva=None,
+                  observations='', analysis_id=None, extra_photos=None):
     from .regional_eva import normalize_regional_eva, maximum_eva
     regional_eva = normalize_regional_eva(regional_eva)
     pain_score = maximum_eva(regional_eva)
@@ -117,6 +120,7 @@ def save_analysis(*, athlete_id, athlete_name, collected_at, views, mass=None, p
     if pain_score is not None and (type(pain_score) is not int or not 0 <= pain_score <= 10):
         raise ValueError('EVA Dor inválida.')
     validated = {view: _validate_view(views[view]) for view in ('front', 'back')}
+    photos = validate_photos(extra_photos if extra_photos is not None else [])
     analysis_id = str(UUID(str(analysis_id))) if analysis_id else str(uuid4())
     target = _directory(athlete_id, collected_at, analysis_id)
     if target.exists():
@@ -138,6 +142,13 @@ def save_analysis(*, athlete_id, athlete_name, collected_at, views, mass=None, p
                 Image.fromarray(masks[side].astype(np.uint8)*255).save(directory / f'mascara_{label}.png')
             np.save(directory / 'temperaturas.npy', temperatures, allow_pickle=False)
             metadata['views'][view] = info
+        if photos:
+            photo_directory = pending / 'fotos_extras'
+            photo_directory.mkdir()
+            metadata['extra_photos'] = []
+            for index, (name, raw, extension) in enumerate(photos, start=1):
+                (photo_directory / f'{index}.{extension}').write_bytes(raw)
+                metadata['extra_photos'].append({'name': name, 'extension': extension})
         with (pending / 'metadados.json').open('w', encoding='utf-8') as file:
             json.dump(metadata, file, ensure_ascii=False, indent=2, allow_nan=False)
         entry = _summary(pending, metadata)
@@ -233,6 +244,13 @@ def load_analysis(athlete_id, collected_at, analysis_id):
     metadata = _metadata(directory)
     entry = _summary(directory, metadata)
     entry['metadata'] = metadata
+    entry['extra_photos'] = []
+    for index, photo in enumerate(metadata.get('extra_photos', []), start=1):
+        extension = photo['extension']
+        if extension not in ('jpg', 'png'):
+            raise ValueError('Formato de foto extra inválido.')
+        path = _safe_path(directory / 'fotos_extras' / f'{index}.{extension}')
+        entry['extra_photos'].append(dict(name=photo['name'], content=base64.b64encode(path.read_bytes()).decode('ascii')))
     entry['views'] = {}
     for view, label in (('front', 'frente'), ('back', 'verso')):
         info = metadata['views'][view]

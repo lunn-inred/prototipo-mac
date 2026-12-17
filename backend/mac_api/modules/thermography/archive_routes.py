@@ -53,6 +53,7 @@ class LocalAnalysisInput(BaseModel):
         return normalize_regional_eva(value)
     observations: str = Field(default='', max_length=10000)
     views: dict[str, Any]
+    extra_photos: list[dict[str, str]] | None = Field(default=None, max_length=10)
 
 
 class RegisteredAnalysisInput(LocalAnalysisInput):
@@ -67,7 +68,8 @@ class UpdatedAnalysisInput(RegisteredAnalysisInput):
 
 
 def _complete(payload, operation, source=None):
-    parameters = decode(payload.model_dump())
+    parameters = decode(payload.model_dump(exclude={'extra_photos'}))
+    parameters['extra_photos'] = payload.extra_photos
     identity = parameters.pop('draft_id')
     revision = parameters.pop('draft_revision')
     with drafts.LOCK:
@@ -77,6 +79,8 @@ def _complete(payload, operation, source=None):
             except FileNotFoundError as error:
                 raise AnalysisChangedError('O rascunho não está mais disponível. Abra a lista novamente.') from error
             original = state.get('source')
+            if parameters['extra_photos'] is None:
+                parameters['extra_photos'] = state.get('extra_photos')
             if original:
                 if not source or str(source['analysis_id']) != str(original['id']) or source['athlete_id'] != int(original['athlete_id']) or source['collected_at'].isoformat() != str(original['collected_at']) or parameters.get('expected_revision') != original['created_at']:
                     raise ValueError('Finalize o rascunho pela edição de sua análise original.')
@@ -140,7 +144,8 @@ def register(payload: RegisteredAnalysisInput):
 @router.post('/thermography/analyses', status_code=201, tags=['Análises locais'])
 def save(payload: LocalAnalysisInput):
     try:
-        return encode(analysis_archive.save_analysis(**decode(payload.model_dump())))
+        parameters = decode(payload.model_dump(exclude={'extra_photos'}))
+        return encode(analysis_archive.save_analysis(**parameters, extra_photos=payload.extra_photos))
     except (KeyError, TypeError) as error:
         raise ValueError('Dados da análise local inválidos.') from error
     except OSError as error:

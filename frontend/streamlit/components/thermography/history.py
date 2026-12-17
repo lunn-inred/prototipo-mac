@@ -35,6 +35,8 @@ def load_into_wizard(entry):
         if source:
             source = {**source, 'collected_at': date.fromisoformat(source['collected_at'])}
         clear_analysis_draft()
+        if 'extra_photos' in state:
+            st.session_state['thermal_extra_photos'] = state['extra_photos']
         st.session_state.update(thermal_uploads=uploads, thermography_items=items,
             thermal_draft=draft, thermal_step=step,
             thermal_saved_draft={key: entry[key] for key in ('id', 'created_at')})
@@ -67,6 +69,8 @@ def load_into_wizard(entry):
                 minimum_temperature=source['minimum_temperature'], maximum_temperature=source['maximum_temperature'],
                 colorbar_box=deepcopy(source.get('colorbar_box')), image_rotation=rotation))
     clear_analysis_draft()
+    if 'extra_photos' in entry:
+        st.session_state['thermal_extra_photos'] = entry['extra_photos']
     st.session_state['thermal_uploads'] = uploads
     st.session_state['thermography_items'] = items
     st.session_state['thermal_draft'] = dict(player=entry['athlete_id'], mass=entry['mass'],
@@ -206,6 +210,12 @@ def _reset_browser():
     for key in list(st.session_state):
         if key.startswith('analysis_browser_'):
             st.session_state.pop(key, None)
+
+
+def open_player_history(athletes, player_id):
+    _reset_browser()
+    _choose_player(player_id)
+    show_history(athletes)
 
 
 @st.fragment

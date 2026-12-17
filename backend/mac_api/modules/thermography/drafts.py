@@ -24,6 +24,7 @@ from .thermography_service import _insert_collection
 from . import collection_state
 from .analysis_previews import build_thumbnails, legacy_thumbnail
 from .regional_eva import normalize_regional_eva, eva_measurements, maximum_eva
+from .extra_photos import validate_photos
 
 LOCK = RLock()
 FORMAT = 'mac-thermal-draft-v1'
@@ -37,7 +38,7 @@ def directory(identity):
 
 
 def validate_state(state):
-    if not isinstance(state, dict) or set(state) - {'step', 'draft', 'uploads', 'items', 'source'}:
+    if not isinstance(state, dict) or set(state) - {'step', 'draft', 'uploads', 'items', 'source', 'extra_photos'}:
         raise ValueError('Estrutura do rascunho inválida.')
     if type(state.get('step')) is not int or not 0 <= state['step'] <= 6:
         raise ValueError('Etapa do rascunho inválida.')
@@ -56,6 +57,8 @@ def validate_state(state):
         raise ValueError('Observações inválidas.')
     if draft.get('collected_at') is not None:
         draft['collected_at'] = date.fromisoformat(str(draft['collected_at'])).isoformat()
+    if 'extra_photos' in state:
+        validate_photos(state['extra_photos'])
     uploads, items = state.get('uploads', {}), state.get('items', {})
     if not isinstance(uploads, dict) or set(uploads) - {'front', 'back'} or not isinstance(items, dict) or len(items) > 2:
         raise ValueError('Imagens ou ajustes inválidos no rascunho.')
@@ -209,6 +212,8 @@ def save(state, *, identity=None, expected_revision=None, overwrite=False):
         previous_payload = None
         if target.exists():
             prior_state = check(identity, expected_revision)
+            if 'extra_photos' in prior_state:
+                state.setdefault('extra_photos', prior_state['extra_photos'])
             previous_payload, _ = _read(identity)
             if prior_state.get('source') != source:
                 raise ValueError('A origem de um rascunho existente não pode ser alterada.')
@@ -216,6 +221,8 @@ def save(state, *, identity=None, expected_revision=None, overwrite=False):
             raise AnalysisChangedError('O rascunho original não está mais disponível.')
         if source:
             original = archive.load_analysis(int(source['athlete_id']), date.fromisoformat(str(source['collected_at'])), source['id'])
+            if original.get('extra_photos'):
+                state.setdefault('extra_photos', original['extra_photos'])
             if original['created_at'] != source['created_at']:
                 raise AnalysisChangedError('A análise completa foi alterada por outra sessão. Revise o original antes de salvar.')
         athlete_id = state['draft'].get('player') or 0

@@ -42,6 +42,30 @@ st.markdown(
         margin-bottom: 1rem;
         box-shadow: 0 1px 2px rgba(15, 23, 42, .025);
     }
+    [class*="st-key-wall_player_card_"] {
+        position: relative;
+    }
+    [class*="st-key-wall_player_card_"] [data-testid="stElementContainer"]:has([data-testid="stButton"]) {
+        position: absolute;
+        inset: 0 0 1rem;
+        z-index: 1;
+    }
+    [class*="st-key-wall_player_card_"] [data-testid="stButton"],
+    [class*="st-key-wall_player_card_"] button {
+        width: 100%;
+        height: 100%;
+    }
+    [class*="st-key-wall_player_card_"] button {
+        opacity: 0;
+        cursor: pointer;
+    }
+    [class*="st-key-wall_player_card_"]:has(button:hover) .player-card {
+        border-color: #0866c6;
+    }
+    [class*="st-key-wall_player_card_"]:has(button:focus-visible) .player-card {
+        outline: 2px solid #0866c6;
+        outline-offset: 2px;
+    }
     .player-card-header {
         display: flex;
         align-items: flex-start;
@@ -204,6 +228,39 @@ def player_card(
         </div>
     </div>
     """
+
+
+def close_player_thermography():
+    st.session_state.pop('wall_thermal_player', None)
+    st.session_state.pop('wall_thermal_needs_confirmation', None)
+
+
+def open_player_thermography(athlete_id, action):
+    close_player_thermography()
+    st.session_state['player_thermography_request'] = (athlete_id, action)
+    st.switch_page('pages/Termografia.py')
+
+
+@st.dialog('Análises térmicas', on_dismiss=close_player_thermography)
+def player_thermography_actions(athlete):
+    athlete_id = int(athlete['id_atleta'])
+    st.text(player_name(athlete))
+    if st.button('Ver análises anteriores', width='stretch', key='wall_thermal_history'):
+        open_player_thermography(athlete_id, 'history')
+    if st.button('Registrar nova análise térmica', type='primary', width='stretch', key='wall_thermal_new'):
+        draft = st.session_state.get('thermal_draft', {})
+        has_draft = any(draft.get(field) for field in ('mass', 'notes', 'regional_eva')) or any(
+            st.session_state.get(key) for key in (
+                'thermal_uploads', 'thermal_extra_photos', 'thermal_edit_source', 'thermal_saved_draft',
+            )
+        )
+        if not has_draft:
+            open_player_thermography(athlete_id, 'new')
+        st.session_state['wall_thermal_needs_confirmation'] = True
+    if st.session_state.get('wall_thermal_needs_confirmation'):
+        st.warning('Há uma análise em andamento. Iniciar outra descarta os dados em edição nesta sessão.')
+        if st.button('Confirmar nova análise', width='stretch', key='wall_thermal_confirm'):
+            open_player_thermography(athlete_id, 'new')
 
 
 st.title("Mural do Elenco")
@@ -492,10 +549,21 @@ for title, inactive in (("Ativos", False), ("Inativos", True)):
                 int(athlete["id_atleta"]), {}
             )
             with column:
-                st.markdown(
-                    player_card(athlete, athlete_records, start_date, end_date),
-                    unsafe_allow_html=True,
-                )
+                athlete_id = int(athlete['id_atleta'])
+                with st.container(key=f'wall_player_card_{athlete_id}'):
+                    st.markdown(
+                        player_card(athlete, athlete_records, start_date, end_date),
+                        unsafe_allow_html=True,
+                    )
+                    if st.button(f'Análises térmicas de {player_name(athlete)}', width='stretch',
+                                 key=f'wall_player_open_{athlete_id}'):
+                        close_player_thermography()
+                        st.session_state['wall_thermal_player'] = athlete_id
+
+selected_player = next((athlete for athlete in display_athletes
+                        if int(athlete['id_atleta']) == st.session_state.get('wall_thermal_player')), None)
+if selected_player is not None:
+    player_thermography_actions(selected_player)
 
 if not any(
     records.get("eva") for records in measurements_by_athlete.values()

@@ -200,6 +200,7 @@ def render_wizard(athletes_by_id):
             navigate(step)
         return calculation
     if step == 0:
+        from .extra_photos import render_extra_photos
         set_metadata_widgets(draft, overwrite=st.session_state.pop('thermal_restore_metadata_widgets', False))
         columns = st.columns(2)
         ids = list(athletes_by_id)
@@ -234,6 +235,7 @@ def render_wizard(athletes_by_id):
         st.session_state['thermography_pain_score'] = pain
         notes = st.text_area('Observações', value='', key='thermography_observations')
         draft.update(player=player, mass=mass, pain=pain, notes=notes)
+        render_extra_photos()
         navigate(step, player is not None and mass is not None)
         return None
     uploads = st.session_state.setdefault('thermal_uploads', {})

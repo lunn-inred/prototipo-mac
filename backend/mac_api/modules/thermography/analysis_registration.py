@@ -19,13 +19,14 @@ class AnalysisChangedError(ValueError):
 
 
 def register_analysis(*, athlete_id, athlete_name, collected_at, mass, pain_score=None, regional_eva=None,
-                      observations='', views, connection_factory=None, overwrite=False, analysis_id=None, partial_pair=None, partial_revision=None):
+                      observations='', views, connection_factory=None, overwrite=False, analysis_id=None,
+                      partial_pair=None, partial_revision=None, extra_photos=None):
     if overwrite or partial_pair:
         return replace_analysis(source=None, athlete_id=athlete_id, athlete_name=athlete_name,
                                 collected_at=collected_at, mass=mass, pain_score=pain_score,
                                 observations=observations, views=views, overwrite=overwrite, regional_eva=regional_eva,
                                 connection_factory=connection_factory, analysis_id=analysis_id,
-                                partial_pair=partial_pair, partial_revision=partial_revision)
+                                partial_pair=partial_pair, partial_revision=partial_revision, extra_photos=extra_photos)
     if setting('MAC_DB_TARGET', 'local') != 'local':
         raise ValueError('Registrar Análise exige o banco local configurado.')
     # Mesma precisão e mesma máscara usadas no arquivo: não confiar nas contagens
@@ -59,7 +60,8 @@ def register_analysis(*, athlete_id, athlete_name, collected_at, mass, pain_scor
             entry = archive.save_analysis(
                 athlete_id=athlete_id, athlete_name=name or f'Atleta {athlete_id}',
                 collected_at=collected_at, mass=float(mass), regional_eva=regional_eva,
-                observations=observations, views=views, **({'analysis_id': analysis_id} if analysis_id else {}),
+                observations=observations, views=views, extra_photos=extra_photos,
+                **({'analysis_id': analysis_id} if analysis_id else {}),
             )
         # O context manager acima só retorna depois do commit.
         return {'analysis': entry, 'inserted_measurements': inserted}
@@ -75,7 +77,7 @@ def register_analysis(*, athlete_id, athlete_name, collected_at, mass, pain_scor
 
 def replace_analysis(*, source, athlete_id, athlete_name, collected_at, mass, pain_score=None, regional_eva=None,
                      observations='', views, overwrite=False, expected_revision=None, connection_factory=None, analysis_id=None,
-                     partial_pair=None, partial_revision=None):
+                     partial_pair=None, partial_revision=None, extra_photos=None):
     if setting('MAC_DB_TARGET', 'local') != 'local':
         raise ValueError('Salvar análise exige o banco local configurado.')
     if set(views) != {'front', 'back'}:
@@ -131,7 +133,8 @@ def replace_analysis(*, source, athlete_id, athlete_name, collected_at, mass, pa
             analysis_id = original['id'] if original else analysis_id or (others[-1]['id'] if others else None)
             entry = archive.save_analysis(athlete_id=athlete_id, athlete_name=name or f'Atleta {athlete_id}',
                 collected_at=collected_at, mass=float(mass), regional_eva=regional_eva, observations=observations,
-                views=views, analysis_id=analysis_id)
+                views=views, analysis_id=analysis_id,
+                extra_photos=original.get('extra_photos') if original and extra_photos is None else extra_photos)
     except Exception:
         try:
             if entry is not None:

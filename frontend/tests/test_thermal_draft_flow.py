@@ -41,6 +41,19 @@ render_wizard({})
 render_pending_save()
 '''
 
+    def test_extra_photo_upload_is_separate_from_thermal_uploads_and_can_be_removed(self):
+        app = AppTest.from_string(self.script).run()
+        image = io.BytesIO()
+        Image.new('RGB', (8, 8), 'blue').save(image, format='PNG')
+        app.file_uploader[0].upload('contexto.png', image.getvalue(), 'image/png')
+        next(button for button in app.button if button.label == 'Anexar fotos').click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.session_state['thermal_extra_photos'][0]['name'], 'contexto.png')
+        self.assertNotIn('thermal_uploads', app.session_state)
+        next(button for button in app.button if button.label == 'Remover contexto.png').click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.session_state['thermal_extra_photos'], [])
+
     def test_save_without_player_shows_once_only_toast_and_does_not_persist(self):
         app = AppTest.from_string(self.script).run()
         self.assertTrue(app.button(key='thermal_next').disabled)

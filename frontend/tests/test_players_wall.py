@@ -47,6 +47,42 @@ class PlayersWallTests(unittest.TestCase):
         self.assertEqual([header.value for header in self.app.subheader], ['Ativos', 'Inativos'])
         self.assertEqual(self.names(), ['ATIVO A', 'LEGADO C', 'INATIVO B'])
 
+    def test_player_card_opens_thermal_actions_and_starts_new_analysis_for_player(self):
+        page = Path(__file__).resolve().parents[1] / 'streamlit/app.py'
+        with patch('frontend.streamlit.google_login.enabled', return_value=False), \
+             patch('frontend.streamlit.presentation.thermography_data.load_thermography_athletes',
+                   return_value=self.athletes), \
+             patch('frontend.streamlit.components.thermography.wizard.body_muscles_map',
+                   return_value={'active': None, 'bodyState': {}}):
+            app = AppTest.from_file(str(page), default_timeout=30).run()
+            app.session_state['thermal_draft'] = {'player': 1, 'notes': 'Em andamento'}
+            app.button(key='wall_player_open_3').click().run()
+            self.assertEqual(app.button(key='wall_thermal_history').label, 'Ver análises anteriores')
+            app.button(key='wall_thermal_new').click().run()
+            self.assertEqual(app.session_state['thermal_draft']['notes'], 'Em andamento')
+            app.button(key='wall_thermal_confirm').click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.selectbox(key='thermography_player').value, 3)
+        self.assertEqual(app.session_state['thermal_step'], 0)
+        self.assertEqual(app.session_state['thermal_draft']['notes'], '')
+
+    def test_player_card_opens_history_filtered_to_the_selected_player(self):
+        page = Path(__file__).resolve().parents[1] / 'streamlit/app.py'
+        with patch('frontend.streamlit.google_login.enabled', return_value=False), \
+             patch('frontend.streamlit.presentation.thermography_data.load_thermography_athletes',
+                   return_value=self.athletes), \
+             patch('frontend.streamlit.components.thermography.wizard.body_muscles_map',
+                   return_value={'active': None, 'bodyState': {}}), \
+             patch('frontend.streamlit.components.thermography.history.list_local_analyses',
+                   return_value=[]) as list_analyses:
+            app = AppTest.from_file(str(page), default_timeout=30).run()
+            app.session_state['thermal_draft'] = {'player': 1, 'notes': 'Em andamento'}
+            app.button(key='wall_player_open_2').click().run()
+            app.button(key='wall_thermal_history').click().run()
+        self.assertFalse(app.exception)
+        list_analyses.assert_called_once_with(2, include_drafts=True)
+        self.assertEqual(app.session_state['thermal_draft']['notes'], 'Em andamento')
+
     def test_empty_database_keeps_registration_visible(self):
         self.athletes.clear()
         st.cache_data.clear()

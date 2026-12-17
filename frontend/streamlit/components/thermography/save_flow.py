@@ -20,6 +20,8 @@ def snapshot_state():
     day = state['draft'].get('collected_at')
     state['draft']['collected_at'] = day.isoformat() if day else None
     source = st.session_state.get('thermal_edit_source')
+    if 'thermal_extra_photos' in st.session_state:
+        state['extra_photos'] = st.session_state['thermal_extra_photos']
     state['source'] = {**source, 'collected_at': source['collected_at'].isoformat()} if source else None
     for view, upload in st.session_state.get('thermal_uploads', {}).items():
         state['uploads'][view] = dict(name=upload['name'], rotation=upload['rotation'],
@@ -209,6 +211,8 @@ def render_save_button(step):
             st.rerun()
         complete = values and values.get('athlete_id') and values.get('mass') is not None and values.get('collected_at')
         if complete:
+            if 'thermal_extra_photos' in st.session_state:
+                values = {**values, 'extra_photos': st.session_state['thermal_extra_photos']}
             if _attempt(dict(kind='complete', values=values)):
                 st.rerun()
         else:

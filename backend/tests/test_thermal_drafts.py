@@ -86,6 +86,16 @@ class ThermalDraftTests(unittest.TestCase):
             drafts.save(empty_state(), identity=original['id'], expected_revision=original['created_at'], overwrite=True)
         self.assertEqual(drafts.load(original['id'])['state']['draft']['notes'], 'Atualizado')
 
+    def test_extra_photos_are_restored_and_can_be_removed_in_a_draft(self):
+        buffer = io.BytesIO()
+        Image.new('RGB', (6, 4), 'blue').save(buffer, format='PNG')
+        photos = [dict(name='contexto.png', content=base64.b64encode(buffer.getvalue()).decode('ascii'))]
+        entry = drafts.save({**empty_state(), 'extra_photos': photos})
+        self.assertEqual(drafts.load(entry['id'])['state']['extra_photos'], photos)
+        drafts.save({**empty_state(), 'extra_photos': []}, identity=entry['id'],
+                    expected_revision=entry['created_at'])
+        self.assertEqual(drafts.load(entry['id'])['state']['extra_photos'], [])
+
     def test_one_image_and_manual_corrections_roundtrip_without_pickle(self):
         state = empty_state()
         source = example_views()['front']

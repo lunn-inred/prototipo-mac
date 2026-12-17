@@ -16,7 +16,7 @@ Quando omitida em uma chamada à API, a mesma data padrão é aplicada pelo serv
 A nova análise utiliza um assistente com **Continuar** e **Voltar**, apresentando
 somente uma etapa por vez:
 
-1. Jogador e massa, mapa de EVA Dor por região e observações opcionais.
+1. Jogador e massa, mapa de EVA Dor por região, observações e fotos extras opcionais.
 2. Upload de frente/costas, prévia e botão para girar 90° para a direita.
 3. Regiões das pernas e barra de cores, com **Ajustar regiões** em uma linha
    alinhada às colunas de **Voltar** e **Continuar**.
@@ -37,6 +37,13 @@ somente uma etapa por vez:
    permitem voltar às divisões e à segmentação sem perder os metadados editados.
    Se a prévia falhar, o salvamento completo fica indisponível; permanece possível
    salvar os dados disponíveis como análise parcial mediante confirmação.
+
+Na primeira etapa, abra **Fotos extras**, selecione os arquivos e clique em
+**Anexar fotos**. É possível pré-visualizar e remover fotos nessa seção.
+O limite é de 10 arquivos JPG ou PNG, com até 5 MB por foto e 20 MB no total.
+**Salvar análise** guarda os originais junto com o registro completo ou parcial.
+As fotos reaparecem na primeira etapa ao abrir o registro em **Ver análises
+anteriores** e ficam fora da segmentação, dos cálculos e da comparação térmica.
 
 ### EVA regional na primeira etapa
 

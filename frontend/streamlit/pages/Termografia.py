@@ -10,7 +10,8 @@ from frontend.streamlit.presentation.thermography_data import (
 from frontend.streamlit.components.thermography.forms import render_forms
 from frontend.streamlit.components.thermography.regional_summary import render_regional_summary
 from frontend.streamlit.components.thermography.save_flow import render_pending_save
-from frontend.streamlit.components.thermography.draft_state import reset_after_saved_analysis
+from frontend.streamlit.components.thermography.draft_state import clear_analysis_draft, reset_after_saved_analysis
+from frontend.streamlit.components.thermography.history import open_player_history
 from frontend.streamlit.components.thermography.dialog_layout import prime_editor_viewport
 from frontend.streamlit.components.thermography.wizard import render_wizard, navigate
 
@@ -86,12 +87,6 @@ st.html('''
 
 
 
-st.title('Termografia - Editar análise térmica' if st.session_state.get('thermal_edit_source') or st.session_state.get('thermal_saved_draft') else 'Termografia - Nova análise térmica')
-
-flash_message = st.session_state.pop("thermography_flash", None)
-if flash_message:
-    st.success(flash_message)
-
 try:
     athletes = load_thermography_athletes()
 except Exception:
@@ -101,6 +96,23 @@ except Exception:
 athletes_by_id = {
     int(athlete["id_atleta"]): athlete for athlete in athletes
 }
+
+player_request = st.session_state.pop('player_thermography_request', None)
+history_player = None
+if player_request:
+    player_id, action = player_request
+    if player_id not in athletes_by_id:
+        st.warning('O jogador selecionado não está disponível na Termografia.')
+    elif action == 'new':
+        clear_analysis_draft()
+        st.session_state['thermal_draft'] = {'player': player_id}
+    elif action == 'history':
+        history_player = player_id
+
+st.title('Termografia - Editar análise térmica' if st.session_state.get('thermal_edit_source') or st.session_state.get('thermal_saved_draft') else 'Termografia - Nova análise térmica')
+
+if flash_message := st.session_state.pop('thermography_flash', None):
+    st.success(flash_message)
 
 editor_label_by_athlete_id = {
     athlete_id: f"{athlete_label(athlete)} — ID {athlete_id}"
@@ -114,7 +126,8 @@ athlete_id_by_editor_label = {
 
 result = render_wizard(athletes_by_id)
 if result is None:
-    render_pending_save()
+    if history_player is None:
+        render_pending_save()
     # st.divider()
     # render_forms(athletes, editor_label_by_athlete_id, athlete_id_by_editor_label)
 else:
@@ -208,10 +221,14 @@ else:
                 st.session_state['thermal_prepared_record'] = None
 
         navigate(6)
-        render_pending_save()
+        if history_player is None:
+            render_pending_save()
 
     else:
         stored_metrics.clear()
 
     # st.divider()
     # render_forms(athletes, editor_label_by_athlete_id, athlete_id_by_editor_label)
+
+if history_player is not None:
+    open_player_history(athletes_by_id, history_player)

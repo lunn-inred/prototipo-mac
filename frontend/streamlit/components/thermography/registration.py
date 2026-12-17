@@ -8,13 +8,16 @@ from frontend.streamlit.components.thermography.timeline import views_for_storag
 
 
 def register_prepared_analysis(*, athlete_id, athlete_name, collected_at, mass,
-                               pain_score=None, regional_eva=None, observations, views, items, pair_signature, overwrite=False, sync_widgets=True):
+                               pain_score=None, regional_eva=None, observations, views, items, pair_signature,
+                               overwrite=False, sync_widgets=True, extra_photos=None):
     source = st.session_state.get('thermal_edit_source')
     draft = st.session_state.get('thermal_saved_draft')
     save = save_analysis_changes if source or overwrite or draft else register_analysis
     extra = dict(source=source, overwrite=overwrite) if source or overwrite or draft else {}
     if draft:
         extra['draft'] = draft
+    if extra_photos is not None:
+        extra['extra_photos'] = extra_photos
     result = save(
         athlete_id, athlete_name, collected_at, views_for_storage(views, items),
         mass=mass, pain_score=None, regional_eva=regional_eva, observations=observations, **extra,

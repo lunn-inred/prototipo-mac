@@ -29,6 +29,11 @@ um jogador o move para a seção correspondente, sem alterar suas medições.
 A ordenação padrão é alfabética pelo nome de exibição (apelido, quando preenchido;
 caso contrário, nome). A opção de ordenar por risco continua disponível no filtro.
 
+Clique no cartão de um jogador para abrir **Análises térmicas**. **Ver análises
+anteriores** abre o histórico filtrado pelo jogador. **Registrar nova análise
+térmica** abre a primeira etapa da Termografia com o jogador selecionado.
+Se houver uma análise em edição, o assistente pede confirmação antes de iniciar outra.
+
 Na aba **Desativar/reativar jogador**, selecione o jogador e clique em
 **Desativar jogador** ou **Reativar jogador**, conforme o status atual.
 Não é necessário digitar o nome nem confirmar em outro formulário.
